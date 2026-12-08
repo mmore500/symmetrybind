@@ -1,4 +1,4 @@
-"""symmetrybind.symmetry_test, without R; test_against_r.py compares its
+"""symmetrybind.legacy.symmetry_test, without R; test_against_r.py compares its
 results with R's."""
 
 import dataclasses
@@ -7,8 +7,9 @@ import warnings
 
 import numpy as np
 import pytest
-import symmetrybind
-from symmetrybind import legacy, symmetry_test
+
+from symmetrybind import legacy
+from symmetrybind.legacy import symmetry_test
 
 from ..conftest import SAMPLES, STATISTICS, parameter
 
@@ -16,9 +17,9 @@ X = SAMPLES["odd"]
 
 
 def test_result():
-    symmetrybind.set_seed(1)
+    legacy.set_seed(1)
     result = symmetry_test(X, "MOI", k=2)
-    assert isinstance(result, symmetrybind.SymmetryTestResult)
+    assert isinstance(result, legacy.SymmetryTestResult)
     assert result.stat == "MOI"
     assert type(result.statistic) is float and type(result.pvalue) is float
     assert 0 <= result.pvalue <= 1
@@ -31,7 +32,7 @@ def test_result():
 @pytest.mark.parametrize("stat", STATISTICS)
 def test_every_statistic(stat):
     k = parameter(stat)
-    symmetrybind.set_seed(3)
+    legacy.set_seed(3)
     result = symmetry_test(X, stat, B=50, k=k)
     # the statistic of the centred sample, and the share of replicates at
     # least as extreme
@@ -39,26 +40,26 @@ def test_every_statistic(stat):
     assert result.statistic == getattr(legacy, stat)(
         centred, **STATISTICS[stat]
     )
-    symmetrybind.set_seed(3)
+    legacy.set_seed(3)
     boot = legacy.boot_sample(X, 0.0, 50, "sign", stat, k)
     assert result.pvalue == np.mean(np.abs(boot) >= abs(result.statistic))
     assert result.parameters == ({"k": k} if k else {}) | {"B": 50}
 
 
 def test_seed_makes_it_reproducible():
-    symmetrybind.set_seed(8)
+    legacy.set_seed(8)
     first = symmetry_test(X, "B1")
     assert symmetry_test(X, "B1") != first
-    symmetrybind.set_seed(8)
+    legacy.set_seed(8)
     assert symmetry_test(X, "B1") == first
 
 
 def test_known_centre():
-    symmetrybind.set_seed(5)
+    legacy.set_seed(5)
     result = symmetry_test(X, "B1", mu=0.5, B=40)
     assert result.estimate is None
     assert result.statistic == legacy.B1(np.array(X) - 0.5)
-    symmetrybind.set_seed(5)
+    legacy.set_seed(5)
     boot = legacy.boot_sample(X, 0.5, 40, "sign", "B1", 0.0, True)
     assert result.pvalue == np.mean(np.abs(boot) >= abs(result.statistic))
 
@@ -74,9 +75,9 @@ def test_trimmed_centre(trim):
 
 
 def test_reflect_method():
-    symmetrybind.set_seed(6)
+    legacy.set_seed(6)
     result = symmetry_test(X, "CM", B=30, boot_method="reflect")
-    symmetrybind.set_seed(6)
+    legacy.set_seed(6)
     boot = legacy.boot_sample(X, 0.0, 30, "reflect", "CM")
     assert result.pvalue == np.mean(np.abs(boot) >= abs(result.statistic))
 
@@ -105,7 +106,7 @@ def test_asymptotic_unavailable():
 
 
 def test_draws_nothing_when_asymptotic():
-    symmetrybind.set_seed(2)
+    legacy.set_seed(2)
     state = legacy.get_rng_state()
     symmetry_test(X, "CM", mu=0, bootstrap=False)
     assert legacy.get_rng_state() == state
@@ -118,10 +119,10 @@ def test_sample_is_not_modified():
 
 
 def test_array_likes():
-    symmetrybind.set_seed(1)
+    legacy.set_seed(1)
     expected = symmetry_test([1.0, 2.0, 4.0, 8.0, 5.0], "B1", B=20)
     for x in (1, 2, 4, 8, 5), np.array([1, 2, 4, 8, 5], dtype=np.int16):
-        symmetrybind.set_seed(1)
+        legacy.set_seed(1)
         assert symmetry_test(x, "B1", B=20) == expected
 
 
@@ -158,3 +159,21 @@ def test_bad_arguments(kwargs, error, match):
 def test_bad_samples(x):
     with pytest.raises(TypeError, match="x must be"):
         symmetry_test(x, "B1")
+
+
+class _Model:
+    """Stands in for a fitted model, e.g. of statsmodels."""
+
+    resid = np.array(X)
+
+
+class _RModel:
+    """Stands in for a model fitted in R, through rpy2."""
+
+    rclass = ("lm",)
+
+
+@pytest.mark.parametrize("model", [_Model(), _RModel()])
+def test_fitted_models_are_not_implemented(model):
+    with pytest.raises(NotImplementedError, match="not yet implemented"):
+        symmetry_test(model, "B1")

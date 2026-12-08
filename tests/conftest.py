@@ -17,6 +17,7 @@ import typing
 
 import numpy as np
 import pytest
+
 import symmetrybind
 
 # serialize R values as JSON with jsonlite: 17 significant digits round-trip
@@ -161,7 +162,7 @@ RESAMPLING_CASES = (
 )
 RESAMPLING_SEED = 3
 
-# seeded calls of symmetrybind.symmetry_test, as (sample, arguments besides
+# seeded calls of symmetrybind.legacy.symmetry_test, as (sample, arguments besides
 # the sample)
 TEST_CASES = [
     (
@@ -314,7 +315,7 @@ def check(
     """Call symmetrybind.legacy.<name> and its counterpart in R with the
     same arguments (and seed), and require the same result."""
     if seed is not None:
-        symmetrybind.set_seed(seed)
+        symmetrybind.legacy.set_seed(seed)
     actual = getattr(symmetrybind.legacy, name)(**kwargs)
     expected = r.call_symmetry(name, seed=seed, **kwargs)
     assert_matches_r(actual, expected, rtol=rtol)

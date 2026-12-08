@@ -6,7 +6,7 @@ import pathlib
 
 import numpy as np
 import pytest
-import symmetrybind
+
 from symmetrybind import legacy
 
 from ..conftest import (
@@ -40,7 +40,7 @@ def test_statistic(stat, sample):
     ids=[case_id(*case) for case in RESAMPLING_CASES],
 )
 def test_resampling(name, sample, kwargs):
-    symmetrybind.set_seed(RESAMPLING_SEED)
+    legacy.set_seed(RESAMPLING_SEED)
     actual = getattr(legacy, name)(SAMPLES[sample], **kwargs)
     expected = REFERENCE["resampling"][case_id(name, sample, kwargs)]
     assert isinstance(actual, np.ndarray) and actual.dtype == np.float64
@@ -53,8 +53,8 @@ def test_resampling(name, sample, kwargs):
     ids=[case_id(*case) for case in TEST_CASES],
 )
 def test_symmetry_test(sample, kwargs):
-    symmetrybind.set_seed(TEST_SEED)
-    result = symmetrybind.symmetry_test(SAMPLES[sample], **kwargs)
+    legacy.set_seed(TEST_SEED)
+    result = legacy.symmetry_test(SAMPLES[sample], **kwargs)
     statistic, pvalue = REFERENCE["tests"][case_id(sample, kwargs)]
     np.testing.assert_allclose(
         result.statistic, statistic, rtol=RTOL, atol=0.0

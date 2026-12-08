@@ -5,6 +5,7 @@ import math
 
 import numpy as np
 import pytest
+
 from symmetrybind import legacy
 
 from ..conftest import SAMPLES, STATISTICS

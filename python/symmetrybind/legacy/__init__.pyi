@@ -3,6 +3,9 @@
 import numpy as np
 from numpy.typing import ArrayLike
 
+from ._symmetry_test import SymmetryTestResult as SymmetryTestResult
+from ._symmetry_test import symmetry_test as symmetry_test
+
 def set_seed(seed: int) -> None: ...
 def get_rng_state() -> list[int]: ...
 def set_rng_state(state: list[int] | tuple[int, ...]) -> None: ...

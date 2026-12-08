@@ -1,4 +1,5 @@
 import pytest
+
 from symmetrybind import _core, legacy
 
 from ..conftest import assert_matches_r

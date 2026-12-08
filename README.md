@@ -35,7 +35,7 @@ symmetrybind is versioned independently of symmetry; `symmetrybind.symmetry_vers
 
 ```python3
 import numpy as np
-import symmetrybind as sb
+from symmetrybind import legacy as sb
 
 x = np.random.default_rng(1).exponential(size=50)
 
@@ -43,12 +43,12 @@ sb.set_seed(1)
 result = sb.symmetry_test(x, "MOI", k=3)
 print(result.statistic, result.pvalue)
 
-# symmetry's C++ functions, under their own names
-statistic = sb.legacy.MOI(x - result.estimate, 3)
-replicates = sb.legacy.boot_sample(x, 0, 1000, "sign", "MOI", 3)
+# the statistic and its bootstrap replicates, on their own
+statistic = sb.MOI(x - result.estimate, 3)
+replicates = sb.boot_sample(x, 0, 1000, "sign", "MOI", 3)
 ```
 
-`symmetry_test(x, stat, mu=None, bootstrap=True, B=1000, boot_method="sign", trim=0, k=0)` is a port of symmetry's function of that name, for numeric data.
+`symmetrybind.legacy.symmetry_test(x, stat, mu=None, bootstrap=True, B=1000, boot_method="sign", trim=0, k=0)` is a port of symmetry's function of that name, for numeric data; its methods for `lm` and `fGARCH` models are not yet implemented.
 It tests the null hypothesis that `x` is symmetric around `mu`, or around an unknown centre, estimated by a trimmed mean, if `mu` is not given.
 The p-value comes from `B` bootstrap replicates of the statistic or, with `bootstrap=False`, from the statistic's asymptotic distribution, where symmetry has one (`BHI`, `CM`, `MGG`, `MOI`, `NAI`, `SGN`, `WCX`).
 The result has attributes `statistic`, `pvalue`, `stat`, `parameters` and `estimate` (the estimated centre).
@@ -58,12 +58,40 @@ The result has attributes `statistic`, `pvalue`, `stat`, `parameters` and `estim
 - `B1`, `BH2`, `BHI`, `BHK`, `CM`, `FM`, `K2`, `K2U`, `KS`, `MGG`, `MI`, `RW`, `SGN`, `WCX`, and
 - `BHC1`, `BHC2`, `HM`, `MOI`, `MOK`, `NAC1`, `NAC2`, `NAI`, `NAK`, which take a parameter, `k`.
 
-`symmetrybind.legacy` has each C++ function that symmetry exports, under its R name minus the `_Cpp` suffix: the statistics above, which take a sample that is already centred, and the resampling functions `randomize_sign`, `reflected_boot`, `boot_sample` and `mn_boot_sample`.
+`symmetrybind.legacy` has the test and the statistics that symmetry exports:
 
-- Samples go in as numpy arrays or sequences of numbers, and are never modified; arrays come back as numpy arrays.
-- Arguments keep their C++ names, except that the parameter of a statistic is always `k`, as in symmetry's R functions (the C++ calls it `a` for `BHC1`, `BHC2`, `HM`, `NAC1` and `NAC2`).
-- Where symmetry would read outside a vector, such as `MOI` with `k=0`, an `IndexError` is raised.
-- `boot_sample_lm` and `simulate_garch`, which serve symmetry's tests of the residuals of linear and GARCH models fitted in R, are not included.
+- `symmetry::symmetry_test` -> `symmetrybind.legacy.symmetry_test`
+- `symmetry::B1` -> `symmetrybind.legacy.B1`
+- `symmetry::BH2` -> `symmetrybind.legacy.BH2`
+- `symmetry::BHC1` -> `symmetrybind.legacy.BHC1`
+- `symmetry::BHC2` -> `symmetrybind.legacy.BHC2`
+- `symmetry::BHI` -> `symmetrybind.legacy.BHI`
+- `symmetry::BHK` -> `symmetrybind.legacy.BHK`
+- `symmetry::CM` -> `symmetrybind.legacy.CM`
+- `symmetry::FM` -> `symmetrybind.legacy.FM`
+- `symmetry::HM` -> `symmetrybind.legacy.HM`
+- `symmetry::K2` -> `symmetrybind.legacy.K2`
+- `symmetry::K2U` -> `symmetrybind.legacy.K2U`
+- `symmetry::KS` -> `symmetrybind.legacy.KS`
+- `symmetry::MGG` -> `symmetrybind.legacy.MGG`
+- `symmetry::MI` -> `symmetrybind.legacy.MI`
+- `symmetry::MOI` -> `symmetrybind.legacy.MOI`
+- `symmetry::MOK` -> `symmetrybind.legacy.MOK`
+- `symmetry::NAC1` -> `symmetrybind.legacy.NAC1`
+- `symmetry::NAC2` -> `symmetrybind.legacy.NAC2`
+- `symmetry::NAI` -> `symmetrybind.legacy.NAI`
+- `symmetry::NAK` -> `symmetrybind.legacy.NAK`
+- `symmetry::RW` -> `symmetrybind.legacy.RW`
+- `symmetry::SGN` -> `symmetrybind.legacy.SGN`
+- `symmetry::WCX` -> `symmetrybind.legacy.WCX`
+
+The statistics take a sample that is already centred.
+`symmetrybind.legacy` also has the resampling functions that symmetry uses internally:
+
+- `symmetry:::randomize_sign` -> `symmetrybind.legacy.randomize_sign`
+- `symmetry:::reflected_boot` -> `symmetrybind.legacy.reflected_boot`
+- `symmetry:::boot_sample` -> `symmetrybind.legacy.boot_sample`
+- `symmetry:::mn_boot_sample` -> `symmetrybind.legacy.mn_boot_sample`
 
 ## Installation
 
@@ -88,8 +116,6 @@ symmetry itself is under the MIT license; see `LICENSE-THIRD-PARTY`.
 ## See also
 
 - [rpy-symmetry](https://pypi.org/project/rpy-symmetry/): bridge from R to Python of the symmetry R module using rpy2.
-- [statsmodels issue #9525](https://github.com/statsmodels/statsmodels/issues/9525), on adding tests of symmetry to statsmodels.
-- [castorbind](https://github.com/mmore500/castorbind), bindings of the castor R package made the same way.
 
 ## AI Use
 
@@ -104,7 +130,7 @@ If symmetrybind is useful in your research, please cite symmetry:
 ```bibtex
 @manual{ivanovic2023symmetry,
   title = {symmetry: Testing for Symmetry of Data and Model Residuals},
-  author = {Ivanović, Blagoje and Milošević, Bojana and Obradović, Marko},
+  author = {Ivanovi{\'c}, Blagoje and Milo{\v{s}}evi{\'c}, Bojana and Obradovi{\'c}, Marko},
   year = {2023},
   note = {R package version 0.2.3},
   url = {https://CRAN.R-project.org/package=symmetry}

@@ -16,7 +16,7 @@ import warnings
 import numpy as np
 from numpy.typing import ArrayLike
 
-from . import _core, legacy
+from .. import _core
 
 # the code strings symmetry_test takes, each a function of symmetry
 _STATISTICS = (
@@ -175,6 +175,16 @@ def _bootstrap_pvalue(boot: np.ndarray, statistic: float) -> float:
     return _core._mean_logical(np.abs(boot) >= abs(statistic))
 
 
+def _is_fitted_model(x: typing.Any) -> bool:
+    """Whether x is a fitted model rather than a sample: one with
+    residuals, as from statsmodels or arch, or R's own, through rpy2."""
+    try:
+        r_classes = set(getattr(x, "rclass", ()))
+    except TypeError:
+        r_classes = set()
+    return hasattr(x, "resid") or bool(r_classes & {"lm", "fGARCH"})
+
+
 def symmetry_test(
     x: ArrayLike,
     stat: str,
@@ -187,9 +197,10 @@ def symmetry_test(
 ) -> SymmetryTestResult:
     """Test whether the distribution of a sample is symmetric.
 
-    A port of `symmetry_test` in the symmetry R package, for numeric data.
-    After `set_seed(n)`, a bootstrap test gives the p-value that R gives
-    after `set.seed(n)`.
+    A port of `symmetry_test` in the symmetry R package, for numeric data;
+    its methods for fitted models are not yet implemented. After
+    `set_seed(n)`, a bootstrap test gives the p-value that R gives after
+    `set.seed(n)`.
 
     Parameters
     ----------
@@ -197,7 +208,7 @@ def symmetry_test(
         The sample, one-dimensional.
     stat : str
         Code string of the test statistic, e.g. "MOI"; one of the
-        statistics in `symmetrybind.legacy`.
+        statistics in this module.
     mu : float, optional
         The centre around which to test symmetry. If not given, a bootstrap
         test estimates it, and an asymptotic test takes it to be 0.
@@ -222,6 +233,11 @@ def symmetry_test(
     -------
     SymmetryTestResult
     """
+    if _is_fitted_model(x):
+        raise NotImplementedError(
+            "symmetry_test for fitted models, as symmetry has for lm and "
+            "fGARCH models, is not yet implemented; x must be a sample"
+        )
     array = np.asarray(x)
     if array.ndim != 1 or array.dtype.kind not in "biuf":
         raise TypeError("x must be a 1-D array-like of numbers")
@@ -236,7 +252,7 @@ def symmetry_test(
         raise ValueError(f"k must be given for stat {stat!r}")
 
     def statistic_of(centred: np.ndarray) -> float:
-        function = getattr(legacy, stat)
+        function = getattr(_core, stat)
         return function(centred, k) if pass_k else function(centred)
 
     parameters = {"k": k} if pass_k else {}
@@ -250,7 +266,7 @@ def symmetry_test(
             trim = float(trim)
             if not trim >= 0:
                 raise ValueError("trim must be non-negative")
-            boot = legacy.boot_sample(x, trim, B, boot_method, stat, k)
+            boot = _core.boot_sample(x, trim, B, boot_method, stat, k)
             if trim != 0:
                 # symmetry sorts R's x in place while estimating its
                 # centre, so R computes the statistic from sorted data
@@ -259,7 +275,7 @@ def symmetry_test(
             statistic = statistic_of(x - estimate)
         else:  # known centre
             mu = float(mu)
-            boot = legacy.boot_sample(x, mu, B, boot_method, stat, k, True)
+            boot = _core.boot_sample(x, mu, B, boot_method, stat, k, True)
             statistic = statistic_of(x - mu)
         pvalue = _bootstrap_pvalue(boot, statistic)
     else:

@@ -5,7 +5,7 @@ import os
 import pathlib
 
 import pytest
-import symmetrybind
+
 from symmetrybind import legacy
 
 from ..conftest import (
@@ -43,9 +43,9 @@ def test_copies_share_data_as_in_rcpp(r):
     # ...and resamples the sorted values; the shim's vectors do the same
     kwargs = dict(mu_param=0.2, B=3, null_method="sign", stat="B1")
     check(r, "boot_sample", seed=1, X=x, **kwargs)
-    symmetrybind.set_seed(1)
+    legacy.set_seed(1)
     from_sorted = legacy.boot_sample(X=sorted(x), **kwargs)
-    symmetrybind.set_seed(1)
+    legacy.set_seed(1)
     assert legacy.boot_sample(X=x, **kwargs).tolist() == from_sorted.tolist()
 
 
@@ -139,8 +139,8 @@ def _r_symmetry_test(x, kwargs):
 
 
 def _symmetry_test(x, kwargs):
-    symmetrybind.set_seed(TEST_SEED)
-    result = symmetrybind.symmetry_test(x, **kwargs)
+    legacy.set_seed(TEST_SEED)
+    result = legacy.symmetry_test(x, **kwargs)
     estimate = float("nan") if result.estimate is None else result.estimate
     return result.statistic, result.pvalue, estimate
 

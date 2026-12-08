@@ -7,6 +7,7 @@ import threading
 
 import numpy as np
 import pytest
+
 import symmetrybind
 from symmetrybind import legacy
 
@@ -50,19 +51,19 @@ def test_every_export_in_scope_is_bound():
 
 def test_legacy_namespace():
     rng = {"set_seed", "get_rng_state", "set_rng_state"}
-    assert set(legacy.__all__) == set(STATISTICS) | set(RESAMPLERS) | rng
+    test = {"symmetry_test", "SymmetryTestResult"}
+    assert set(legacy.__all__) == (
+        set(STATISTICS) | set(RESAMPLERS) | rng | test
+    )
+    for name in legacy.__all__:
+        assert hasattr(legacy, name), name
     assert not hasattr(legacy, "symmetry_version")
 
 
 def test_top_level_namespace():
-    assert symmetrybind.__all__ == [
-        "SymmetryTestResult",
-        "legacy",
-        "set_seed",
-        "symmetry_test",
-        "symmetry_version",
-    ]
-    assert symmetrybind.set_seed is legacy.set_seed
+    assert symmetrybind.__all__ == ["legacy", "symmetry_version"]
+    for name in "symmetry_test", "set_seed":
+        assert not hasattr(symmetrybind, name)
 
 
 def test_default_arguments():
