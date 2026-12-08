@@ -35,17 +35,17 @@ symmetrybind is versioned independently of symmetry; `symmetrybind.symmetry_vers
 
 ```python3
 import numpy as np
-from symmetrybind import legacy as sb
+from symmetrybind import legacy as sbl
 
 x = np.random.default_rng(1).exponential(size=50)
 
-sb.set_seed(1)
-result = sb.symmetry_test(x, "MOI", k=3)
+sbl.set_seed(1)
+result = sbl.symmetry_test(x, "MOI", k=3)
 print(result.statistic, result.pvalue)
 
 # the statistic and its bootstrap replicates, on their own
-statistic = sb.MOI(x - result.estimate, 3)
-replicates = sb.boot_sample(x, 0, 1000, "sign", "MOI", 3)
+statistic = sbl.MOI(x - result.estimate, 3)
+replicates = sbl.boot_sample(x, 0, 1000, "sign", "MOI", 3)
 ```
 
 `symmetrybind.legacy.symmetry_test(x, stat, mu=None, bootstrap=True, B=1000, boot_method="sign", trim=0, k=0)` is a port of symmetry's function of that name, for numeric data; its methods for `lm` and `fGARCH` models are not yet implemented.
