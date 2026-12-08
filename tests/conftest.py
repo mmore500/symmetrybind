@@ -1,28 +1,29 @@
-"""Run genuine R and castor on the fly, for comparison with castorbind.
+"""Run genuine R and symmetry on the fly, for comparison with symmetrybind.
 
-R is found from $CASTORBIND_RSCRIPT, else Rscript on the PATH (see
+R is found from $SYMMETRYBIND_RSCRIPT, else Rscript on the PATH (see
 tests/install_r_env.py). Tests that need R are skipped when it, or the
-matching castor version, is unavailable, unless $CASTORBIND_REQUIRE_R is
-set, in which case they fail.
+matching symmetry version, is unavailable, unless $SYMMETRYBIND_REQUIRE_R
+is set, in which case they fail.
 """
 
 import json
 import math
 import os
+import pathlib
 import shutil
 import subprocess
+import tempfile
 import typing
 
 import numpy as np
 import pytest
+import symmetrybind
 
-import castorbind
-
-# serialize R values as JSON with jsonlite (a castor dependency): 17
-# significant digits round-trip doubles exactly, and NaN/NA and infinities
-# become the tokens python's json accepts
+# serialize R values as JSON with jsonlite: 17 significant digits round-trip
+# doubles exactly, and NaN/NA and infinities become the tokens python's json
+# accepts
 R_PRELUDE = r"""
-suppressPackageStartupMessages({library(castor); library(jsonlite)})
+suppressPackageStartupMessages({library(symmetry); library(jsonlite)})
 .tojson <- function(x) {
   json <- toJSON(x, digits = I(17), na = "string", null = "null")
   json <- gsub('"(NaN|NA)"', "NaN", json)
@@ -31,9 +32,172 @@ suppressPackageStartupMessages({library(castor); library(jsonlite)})
 }
 """
 
+# symmetry's C++ functions that keep their name in symmetrybind.legacy; the
+# others, the statistics, lose a _Cpp suffix
+RESAMPLERS = (
+    "randomize_sign",
+    "reflected_boot",
+    "boot_sample",
+    "mn_boot_sample",
+)
+
+# statistic -> arguments besides the sample
+STATISTICS = {
+    "B1": {},
+    "BH2": {},
+    "BHC1": {"k": 0.7},
+    "BHC2": {"k": 0.7},
+    "BHI": {},
+    "BHK": {},
+    "CM": {},
+    "FM": {},
+    "HM": {"k": 0.7},
+    "K2": {},
+    "K2U": {},
+    "KS": {},
+    "MGG": {},
+    "MI": {},
+    "MOI": {"k": 2.0},
+    "MOK": {"k": 2.0},
+    "NAC1": {"k": 0.7},
+    "NAC2": {"k": 0.7},
+    "NAI": {"k": 3.0},
+    "NAK": {"k": 3.0},
+    "RW": {},
+    "SGN": {},
+    "WCX": {},
+}
+
+
+def parameter(stat: str) -> float:
+    """A value for the parameter of a statistic, or 0 if it has none."""
+    return next(iter(STATISTICS[stat].values()), 0.0)
+
+
+# fixed inputs: odd and even n, n < 10, ties, zeros
+SAMPLES = {
+    "odd": [
+        0.42,
+        -1.31,
+        2.07,
+        0.18,
+        -0.66,
+        1.52,
+        -2.4,
+        0.91,
+        3.3,
+        -0.05,
+        1.17,
+        -0.83,
+        0.29,
+        2.61,
+        -1.74,
+    ],
+    "even": [
+        1.9,
+        0.2,
+        4.4,
+        0.7,
+        2.6,
+        0.1,
+        1.3,
+        3.8,
+        0.5,
+        2.2,
+        0.9,
+        6.1,
+        0.3,
+        1.6,
+        0.4,
+        2.9,
+    ],
+    "small": [0.3, -1.2, 2.5, 0.1, -0.4, 1.9, -2.2],
+    "ties": [1.0, 2.0, 2.0, -1.0, 3.0, 3.0, 3.0, -2.0, 0.0, 1.0, 0.0, -3.0],
+    "zeros": [-1.0, 0.0, 1.0, 2.0, -2.0, 0.0],
+}
+
+
+# seeded calls of symmetrybind.legacy's resampling functions, as
+# (function, sample, arguments besides the sample)
+RESAMPLING_CASES = (
+    [
+        (name, sample, {"mu": mu})
+        for name in ("randomize_sign", "reflected_boot")
+        for sample in ("small", "ties")
+        for mu in (0.0, 0.4)
+    ]
+    + [
+        (
+            "boot_sample",
+            "odd",
+            {
+                "mu_param": mu_param,
+                "B": 20,
+                "null_method": null_method,
+                "stat": stat,
+                "k": parameter(stat),
+                "known_mean": known_mean,
+            },
+        )
+        for stat in ("B1", "KS", "MOI", "NAC2")
+        for null_method in ("sign", "reflect")
+        for mu_param, known_mean in ((0.0, False), (0.2, False), (0.3, True))
+    ]
+    + [
+        (
+            "mn_boot_sample",
+            "even",
+            {
+                "mu_param": mu_param,
+                "B": 10,
+                "stat": stat,
+                "k": parameter(stat),
+                "known_mean": known_mean,
+            },
+        )
+        for stat in ("CM", "K2U", "NAI")
+        for mu_param, known_mean in ((0.0, False), (0.25, False), (1.5, True))
+    ]
+)
+RESAMPLING_SEED = 3
+
+# seeded calls of symmetrybind.symmetry_test, as (sample, arguments besides
+# the sample)
+TEST_CASES = [
+    (
+        sample,
+        {
+            "stat": stat,
+            "mu": mu,
+            "B": 200,
+            "boot_method": boot_method,
+            "trim": trim,
+            "k": parameter(stat),
+        },
+    )
+    for sample in ("odd", "even")
+    for stat in ("B1", "FM", "MOK", "BHC1")
+    for boot_method in ("sign", "reflect")
+    for mu, trim in ((None, 0.0), (None, 0.2), (0.6, 0.0))
+]
+TEST_SEED = 7
+
+
+def case_id(*parts: typing.Any) -> str:
+    """Name of a case, from its parts."""
+    flat = []
+    for part in parts:
+        if isinstance(part, dict):
+            flat += [f"{k}={v}" for k, v in part.items()]
+        else:
+            flat.append(str(part))
+    return ",".join(flat)
+
 
 def to_r_literal(value: typing.Any) -> str:
     """Python argument -> equivalent R expression."""
+    if value is None:
+        return "NULL"
     if isinstance(value, (bool, np.bool_)):
         return "TRUE" if value else "FALSE"
     if isinstance(value, (int, np.integer)):
@@ -46,19 +210,24 @@ def to_r_literal(value: typing.Any) -> str:
         return f"{float(value):.17g}"
     if isinstance(value, str):
         return json.dumps(value)
-    if isinstance(value, dict):
-        items = (f"{k}={to_r_literal(v)}" for k, v in value.items())
-        return f"list({', '.join(items)})"
-    if isinstance(value, (list, tuple)) and any(
-        isinstance(v, (list, tuple, np.ndarray)) for v in value
-    ):
-        return f"list({', '.join(to_r_literal(v) for v in value)})"
     values = list(np.asarray(value).ravel())
     if not values:
         return "numeric()"
-    if isinstance(values[0], str):
-        return f"c({', '.join(json.dumps(v) for v in values)})"
     return f"c({', '.join(to_r_literal(v) for v in values)})"
+
+
+def to_r_args(kwargs: typing.Dict[str, typing.Any]) -> str:
+    return ", ".join(f"{k}={to_r_literal(v)}" for k, v in kwargs.items())
+
+
+def to_r_call(name: str, kwargs: typing.Dict[str, typing.Any]) -> str:
+    """R expression that calls symmetry's C++ function behind
+    symmetrybind.legacy.<name>, with the same arguments."""
+    if name in RESAMPLERS:
+        return f"symmetry:::{name}({to_r_args(kwargs)})"
+    # by position: the C++ names the parameter of some statistics a, not k
+    values = ", ".join(to_r_literal(value) for value in kwargs.values())
+    return f"symmetry:::{name}_Cpp({values})"
 
 
 class RSession:
@@ -69,33 +238,36 @@ class RSession:
         """Evaluate R code; its last value is returned via JSON."""
         script = f"{R_PRELUDE}\n.result <- local({{\n{code}\n}})\n"
         script += "cat(.tojson(.result))\n"
-        completed = subprocess.run(
-            [self.rscript, "--vanilla", "-e", script],
-            capture_output=True,
-            text=True,
-            timeout=300,
-        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory) / "script.R"
+            path.write_text(script)
+            completed = subprocess.run(
+                [self.rscript, "--vanilla", str(path)],
+                capture_output=True,
+                text=True,
+                timeout=300,
+            )
         if completed.returncode != 0:
             raise RuntimeError(f"R failed:\n{completed.stderr}")
         return json.loads(completed.stdout)
 
-    def call_castor(
+    def call_symmetry(
         self, name: str, seed: typing.Optional[int] = None, **kwargs
     ) -> typing.Any:
-        """Call castor:::<name>_CPP in R with the same arguments."""
-        args = ", ".join(f"{k}={to_r_literal(v)}" for k, v in kwargs.items())
+        """Call symmetry's C++ function behind symmetrybind.legacy.<name>
+        in R, with the same arguments."""
         setup = "" if seed is None else f"set.seed({seed})\n"
-        return self.eval(f"{setup}castor:::{name}_CPP({args})")
+        return self.eval(f"{setup}{to_r_call(name, kwargs)}")
 
 
 def _find_rscript() -> typing.Optional[str]:
-    return os.environ.get("CASTORBIND_RSCRIPT") or shutil.which("Rscript")
+    return os.environ.get("SYMMETRYBIND_RSCRIPT") or shutil.which("Rscript")
 
 
 @pytest.fixture(scope="session")
 def r() -> RSession:
     def unavailable(reason: str) -> None:
-        if os.environ.get("CASTORBIND_REQUIRE_R"):
+        if os.environ.get("SYMMETRYBIND_REQUIRE_R"):
             pytest.fail(reason)
         pytest.skip(reason)
 
@@ -104,71 +276,46 @@ def r() -> RSession:
         unavailable("Rscript not found; see tests/install_r_env.py")
     session = RSession(rscript)
     try:
-        (version,) = session.eval('as.character(packageVersion("castor"))')
+        (version,) = session.eval('as.character(packageVersion("symmetry"))')
     except (RuntimeError, OSError, subprocess.SubprocessError) as e:
-        unavailable(f"R with castor unavailable: {e}")
-    if version != castorbind.castor_version:
+        unavailable(f"R with symmetry unavailable: {e}")
+    if version != symmetrybind.symmetry_version:
         unavailable(
-            f"R has castor {version}, castorbind binds "
-            f"{castorbind.castor_version}"
+            f"R has symmetry {version}, symmetrybind binds "
+            f"{symmetrybind.symmetry_version}"
         )
     return session
 
 
-def assert_matches_r(actual: typing.Any, expected: typing.Any) -> None:
-    """Compare a castorbind result with its JSON-ified R counterpart.
+def assert_matches_r(
+    actual: typing.Any, expected: typing.Any, rtol: float = 0.0
+) -> None:
+    """Compare a symmetrybind result with its JSON-ified R counterpart.
 
     R has no scalars, so a length-1 R vector matches a python scalar.
-    Numbers must match exactly (NaN matches NaN).
+    Numbers must match to within rtol, exactly by default (NaN matches
+    NaN).
     """
-    if isinstance(expected, dict):
-        assert isinstance(actual, dict), actual
-        assert actual.keys() == expected.keys()
-        for key in expected:
-            try:
-                assert_matches_r(actual[key], expected[key])
-            except AssertionError as e:
-                raise AssertionError(f"in [{key!r}]: {e}") from e
-        return
-    if isinstance(actual, dict):
-        raise AssertionError(f"expected {expected!r}, got dict")
-    if not isinstance(actual, (list, np.ndarray)):
-        actual = [actual]
-    if expected and isinstance(expected[0], str):
-        assert list(actual) == expected
-    elif (
-        expected
-        and isinstance(expected[0], list)
-        and not isinstance(actual, np.ndarray)
-    ):
-        assert len(actual) == len(expected)
-        for a, e in zip(actual, expected):
-            assert_matches_r(a, e)
+    actual = np.atleast_1d(np.asarray(actual, dtype=float))
+    expected = np.asarray(expected, dtype=float).reshape(-1)
+    if rtol:
+        np.testing.assert_allclose(actual, expected, rtol=rtol, atol=0.0)
     else:
-        np.testing.assert_array_equal(
-            np.asarray(actual, dtype=float),
-            np.asarray(expected, dtype=float).reshape(np.shape(actual)),
-        )
+        np.testing.assert_array_equal(actual, expected)
 
 
 def check(
     r: RSession,
     name: str,
     seed: typing.Optional[int] = None,
-    ignore: typing.Sequence[str] = (),
+    rtol: float = 0.0,
     **kwargs,
 ) -> typing.Any:
-    """Call castorbind.legacy.<name> and castor:::<name>_CPP in R with the same
-    arguments (and seed), and require the same result.
-
-    Keys in `ignore` (e.g., wall-clock runtimes) are not compared.
-    """
+    """Call symmetrybind.legacy.<name> and its counterpart in R with the
+    same arguments (and seed), and require the same result."""
     if seed is not None:
-        castorbind.legacy.set_seed(seed)
-    actual = getattr(castorbind.legacy, name)(**kwargs)
-    expected = r.call_castor(name, seed=seed, **kwargs)
-    if isinstance(actual, dict):
-        actual = {k: v for k, v in actual.items() if k not in ignore}
-        expected = {k: v for k, v in expected.items() if k not in ignore}
-    assert_matches_r(actual, expected)
+        symmetrybind.set_seed(seed)
+    actual = getattr(symmetrybind.legacy, name)(**kwargs)
+    expected = r.call_symmetry(name, seed=seed, **kwargs)
+    assert_matches_r(actual, expected, rtol=rtol)
     return actual

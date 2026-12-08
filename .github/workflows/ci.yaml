@@ -33,13 +33,12 @@ jobs:
     - name: Test
       run: python3 -m pytest -n auto tests
 
-  # compare against genuine R and castor, run on the fly
+  # compare against genuine R and symmetry, run on the fly
   test-against-r:
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        # conda-forge has no r-castor builds for ARM
         os: [ubuntu-24.04]
     steps:
     - uses: actions/checkout@v4
@@ -51,13 +50,13 @@ jobs:
         python-version: "3.12"
     - name: Install
       run: python3 -m pip install ".[testing]" "py-rattler==0.28.0"
-    - name: Install R and castor
+    - name: Install R and symmetry
       run: python3 tests/install_r_env.py "${RUNNER_TEMP}/r-env"
     - name: Test
       env:
-        CASTORBIND_REQUIRE_R: "1"
+        SYMMETRYBIND_REQUIRE_R: "1"
       run: |
-        export CASTORBIND_RSCRIPT="${RUNNER_TEMP}/r-env/bin/Rscript"
+        export SYMMETRYBIND_RSCRIPT="${RUNNER_TEMP}/r-env/bin/Rscript"
         python3 -m pytest -n auto tests
 
   tidy:
@@ -94,7 +93,7 @@ jobs:
       - name: Test install
         run: |
           cd
-          python3 -c "import castorbind; print(castorbind.__version__, castorbind.castor_version)"
+          python3 -c "import symmetrybind; print(symmetrybind.__version__, symmetrybind.symmetry_version)"
 
   build_wheels:
     name: Build wheels on ${{ matrix.os }}
@@ -110,8 +109,6 @@ jobs:
       - name: Build wheels
         uses: pypa/cibuildwheel@v2.23.3
         env:
-          # castor's single 33k-line source file needs ~2 GB RAM to compile
-          CMAKE_BUILD_PARALLEL_LEVEL: "2"
           CIBW_ARCHS_MACOS: ${{ matrix.os == 'macos-13' && 'x86_64' || 'arm64' }}
           MACOSX_DEPLOYMENT_TARGET: "11.0"
       - uses: actions/upload-artifact@v4

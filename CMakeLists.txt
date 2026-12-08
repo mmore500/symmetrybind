@@ -28,16 +28,16 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   add_compile_options(-ffp-contract=off)
 endif()
 
-set(CASTOR_DIR ${CMAKE_CURRENT_SOURCE_DIR}/vendor/castor)
+set(SYMMETRY_DIR ${CMAKE_CURRENT_SOURCE_DIR}/vendor/symmetry)
 set(RSOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/vendor/r-source)
-if(NOT EXISTS ${CASTOR_DIR}/src/RcppExports.cpp
+if(NOT EXISTS ${SYMMETRY_DIR}/src/RcppExports.cpp
    OR NOT EXISTS ${RSOURCE_DIR}/src/nmath/nmath.h)
   message(FATAL_ERROR
     "vendor/ submodules are empty; run `git submodule update --init`")
 endif()
 
 # R's standalone math library, as a static library so only the routines
-# castor calls end up in the wheel
+# symmetrybind calls end up in the wheel
 file(STRINGS ${RSOURCE_DIR}/VERSION PACKAGE_VERSION LIMIT_COUNT 1)
 set(RMATH_HAVE_WORKING_LOG1P "# define HAVE_WORKING_LOG1P 1")
 configure_file(
@@ -60,33 +60,35 @@ if(NOT MSVC)
   target_compile_options(rmath PRIVATE -w)  # vendored, unmodified
 endif()
 
-# bindings, generated from castor's RcppExports
+# bindings, generated from symmetry's RcppExports
 set(CORE_CPP ${CMAKE_CURRENT_BINARY_DIR}/_core.cpp)
 add_custom_command(
   OUTPUT ${CORE_CPP}
   COMMAND ${Python_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/src/gen_bindings.py
-    --castor ${CASTOR_DIR} --cpp-out ${CORE_CPP}
+    --symmetry ${SYMMETRY_DIR} --cpp-out ${CORE_CPP}
   DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/gen_bindings.py
-    ${CASTOR_DIR}/src/RcppExports.cpp
-    ${CASTOR_DIR}/R/RcppExports.R
-    ${CASTOR_DIR}/DESCRIPTION
-  COMMENT "Generating castor bindings")
+    ${SYMMETRY_DIR}/src/RcppExports.cpp
+    ${SYMMETRY_DIR}/R/RcppExports.R
+    ${SYMMETRY_DIR}/DESCRIPTION
+  COMMENT "Generating symmetry bindings")
 
-set(CASTOR_SOURCES
-  ${CASTOR_DIR}/src/phylogenetics_cpp_routines.cpp
-  ${CASTOR_DIR}/src/STMathExpression.cpp)
+# all of symmetry's C++, bar the glue Rcpp generated for R
+file(GLOB SYMMETRY_SOURCES ${SYMMETRY_DIR}/src/*.cpp)
+list(FILTER SYMMETRY_SOURCES EXCLUDE REGEX "/RcppExports\\.cpp$")
 if(NOT MSVC)
-  set_source_files_properties(${CASTOR_SOURCES} PROPERTIES COMPILE_OPTIONS -w)
+  set_source_files_properties(${SYMMETRY_SOURCES} PROPERTIES COMPILE_OPTIONS -w)
 endif()
 
 pybind11_add_module(_core MODULE NO_EXTRAS
   ${CORE_CPP}
-  ${CMAKE_CURRENT_SOURCE_DIR}/src/castorbind.cpp
-  ${CASTOR_SOURCES})
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/symmetrybind.cpp
+  ${SYMMETRY_SOURCES})
+# src/shim stands in for Rcpp.h and RcppArmadillo.h
 target_include_directories(_core PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/shim
-  ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+  ${SYMMETRY_DIR}/inst/include)
 target_link_libraries(_core PRIVATE rmath)
 
 # pybind11 hides C++ symbols only; hide C ones too, so a process that also
@@ -95,4 +97,4 @@ set_target_properties(rmath _core PROPERTIES
   C_VISIBILITY_PRESET hidden
   VISIBILITY_INLINES_HIDDEN ON)
 
-install(TARGETS _core LIBRARY DESTINATION castorbind)
+install(TARGETS _core LIBRARY DESTINATION symmetrybind)

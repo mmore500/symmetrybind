@@ -1,6 +1,5 @@
 import pytest
-
-from castorbind import _core, legacy
+from symmetrybind import _core, legacy
 
 from ..conftest import assert_matches_r
 
@@ -49,18 +48,9 @@ def test_seeding_matches_r(r, seed):
     assert legacy.get_rng_state() == expected
 
 
-@pytest.mark.parametrize(
-    "draw, r_code",
-    [
-        (lambda: _core._runif(1000), "runif(1000)"),
-        (lambda: _core._rexp(1000), "rexp(1000)"),
-        (lambda: _core._rbinom(100, 10, 0.5), "rbinom(100, 10, 0.5)"),
-        (lambda: _core._rbinom(100, 1000, 0.3), "rbinom(100, 1000, 0.3)"),
-    ],
-)
-def test_draws_match_r(r, draw, r_code):
+def test_draws_match_r(r):
     legacy.set_seed(1)
-    assert_matches_r(draw(), r.eval(f"set.seed(1); {r_code}"))
+    assert_matches_r(_core._runif(1000), r.eval("set.seed(1); runif(1000)"))
 
 
 def test_state_after_draws_matches_r(r):
