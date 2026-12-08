@@ -1,6 +1,6 @@
-"""R's default RNG (Mersenne-Twister, set.seed) for castor.
+"""R's default RNG (Mersenne-Twister, set.seed) for symmetry.
 
-castor draws through R's unif_rand(), which castorbind runs on numpy's
+symmetry draws through R's unif_rand(), which symmetrybind runs on numpy's
 MT19937, the same generator R uses. This module adds R's seeding and
 .Random.seed layout on top.
 """
@@ -10,14 +10,14 @@ import typing
 
 import numpy as np
 
-from ._core import _bit_generator, _with_castor_lock
+from ._core import _bit_generator, _with_lock
 
 _N = 624  # Mersenne-Twister state size
 
 
 def _set_state(pos: int, key: np.ndarray) -> None:
     state = {"key": key, "pos": pos}
-    _with_castor_lock(
+    _with_lock(
         lambda: setattr(
             _bit_generator,
             "state",
@@ -27,7 +27,7 @@ def _set_state(pos: int, key: np.ndarray) -> None:
 
 
 def set_seed(seed: int) -> None:
-    """Seed the RNG castor uses, giving the same stream as set.seed(seed)
+    """Seed the RNG symmetry uses, giving the same stream as set.seed(seed)
     in R."""
     seed = operator.index(seed)  # no floats
     if not -(2**31) < seed < 2**31:
@@ -50,7 +50,7 @@ def set_seed(seed: int) -> None:
 def get_rng_state() -> typing.List[int]:
     """Return the RNG state as 625 ints, laid out like .Random.seed[-1] in
     R."""
-    state = _with_castor_lock(lambda: _bit_generator.state["state"])
+    state = _with_lock(lambda: _bit_generator.state["state"])
     key = np.asarray(state["key"], dtype=np.uint32).view(np.int32)
     return [int(state["pos"])] + key.tolist()
 

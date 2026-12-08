@@ -1,8 +1,8 @@
-[submodule "vendor/castor"]
-	path = vendor/castor
-	url = https://github.com/cran/castor
 [submodule "vendor/r-source"]
 	path = vendor/r-source
 	url = https://github.com/wch/r-source
 	shallow = true
 	branch = tags/R-4-5-3
+[submodule "vendor/symmetry"]
+	path = vendor/symmetry
+	url = https://github.com/cran/symmetry
