@@ -26,8 +26,9 @@ Python bindings for the C++ core of [symmetry](https://cran.r-project.org/packag
 symmetry is by Blagoje Ivanović, Bojana Milošević and Marko Obradović, and full credit for it is due to its original authors.
 symmetrybind is not an official port.
 
-symmetrybind compiles symmetry's own C++, unmodified, and is tested against symmetry in R: its 23 test statistics agree with R's to a relative 1e-12, and seeded bootstrap p-values agree exactly.
-R's random number generator is included, so `set_seed(n)` gives the same random stream as `set.seed(n)` in R.
+symmetrybind wraps symmetry's C++ test statistics and resampling functions in `symmetrybind.legacy`, under their symmetry names minus the `_Cpp` suffix.
+R's random number generator is included, so outputs match symmetry in R, including seeded bootstraps: `set_seed(n)` gives the same random stream as `set.seed(n)` in R.
+Of symmetry's R-level functions, only `symmetry_test` is included, only for samples (not fitted models).
 
 symmetrybind is versioned independently of symmetry; `symmetrybind.symmetry_version` gives the version of symmetry it wraps.
 
@@ -48,9 +49,8 @@ statistic = sbl.MOI(x - result.estimate, 3)
 replicates = sbl.boot_sample(x, 0, 1000, "sign", "MOI", 3)
 ```
 
-`symmetrybind.legacy.symmetry_test(x, stat, mu=None, bootstrap=True, B=1000, boot_method="sign", trim=0, k=0)` is a port of symmetry's function of that name, for numeric data; its methods for `lm` and `fGARCH` models are not yet implemented.
+`symmetrybind.legacy.symmetry_test(x, stat, mu=None, bootstrap=True, B=1000, boot_method="sign", trim=0, k=0)` is a port of symmetry's function of that name; its methods for `lm` and `fGARCH` models are not yet implemented.
 It tests the null hypothesis that `x` is symmetric around `mu`, or around an unknown centre, estimated by a trimmed mean, if `mu` is not given.
-The p-value comes from `B` bootstrap replicates of the statistic or, with `bootstrap=False`, from the statistic's asymptotic distribution, where symmetry has one (`BHI`, `CM`, `MGG`, `MOI`, `NAI`, `SGN`, `WCX`).
 The result has attributes `statistic`, `pvalue`, `stat`, `parameters` and `estimate` (the estimated centre).
 
 `stat` is the code string of one of symmetry's statistics, which its [documentation](https://cran.r-project.org/web/packages/symmetry/symmetry.pdf) describes:
@@ -86,12 +86,6 @@ The result has attributes `statistic`, `pvalue`, `stat`, `parameters` and `estim
 - `symmetry::WCX` -> `symmetrybind.legacy.WCX`
 
 The statistics take a sample that is already centred.
-`symmetrybind.legacy` also has the resampling functions that symmetry uses internally:
-
-- `symmetry:::randomize_sign` -> `symmetrybind.legacy.randomize_sign`
-- `symmetry:::reflected_boot` -> `symmetrybind.legacy.reflected_boot`
-- `symmetry:::boot_sample` -> `symmetrybind.legacy.boot_sample`
-- `symmetry:::mn_boot_sample` -> `symmetrybind.legacy.mn_boot_sample`
 
 ## Installation
 

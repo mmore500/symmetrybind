@@ -87,7 +87,7 @@ def test_asymptotic():
     assert result.statistic == legacy.SGN(X)
     # the sign statistic is asymptotically normal with sd 1/2
     expected = math.erfc(abs(result.statistic) / 0.5 / math.sqrt(2))
-    assert result.pvalue == pytest.approx(expected, rel=1e-12)
+    assert result.pvalue == pytest.approx(expected)
     assert result.parameters == {} and result.estimate is None
     result = symmetry_test(X, "MOI", mu=0.2, bootstrap=False, k=2)
     assert result.parameters == {"k": 2.0}

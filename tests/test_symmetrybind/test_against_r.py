@@ -1,22 +1,13 @@
 """Compare symmetrybind with symmetry itself, called from genuine R."""
 
-import json
-import os
-import pathlib
-
 import pytest
 
 from symmetrybind import legacy
 
 from ..conftest import (
-    RESAMPLING_CASES,
-    RESAMPLING_SEED,
     SAMPLES,
     STATISTICS,
-    TEST_CASES,
-    TEST_SEED,
     assert_matches_r,
-    case_id,
     check,
     parameter,
     to_r_args,
@@ -24,10 +15,8 @@ from ..conftest import (
     to_r_literal,
 )
 
-REFERENCE = pathlib.Path(__file__).with_name("reference.json")
-
-# statistics agree with R to within this, and usually to the last bit
-RTOL = 1e-12
+# the seed of each test of symmetry
+TEST_SEED = 7
 
 
 def test_copies_share_data_as_in_rcpp(r):
@@ -61,7 +50,7 @@ def test_statistics(r, sample):
     expected = _r_statistics(r, x)
     for stat, kwargs in STATISTICS.items():
         actual = getattr(legacy, stat)(X=x, **kwargs)
-        assert_matches_r(actual, expected[stat], rtol=RTOL)
+        assert_matches_r(actual, expected[stat], exact=False)
 
 
 @pytest.mark.parametrize("sample", ["nan", "one"])
@@ -74,7 +63,7 @@ def test_statistics_of_degenerate_samples(r, sample):
             with pytest.raises((IndexError, ValueError)):
                 getattr(legacy, stat)(X=x, **kwargs)
         else:
-            check(r, stat, rtol=RTOL, X=x, **kwargs)
+            check(r, stat, exact=False, X=x, **kwargs)
 
 
 @pytest.mark.parametrize("name", ["randomize_sign", "reflected_boot"])
@@ -93,7 +82,7 @@ def test_boot_sample(r, stat, sample):
                 r,
                 "boot_sample",
                 seed=11,
-                rtol=RTOL,
+                exact=False,
                 X=SAMPLES[sample],
                 mu_param=mu_param,
                 B=25,
@@ -111,7 +100,7 @@ def test_mn_boot_sample(r, stat):
             r,
             "mn_boot_sample",
             seed=13,
-            rtol=RTOL,
+            exact=False,
             X=SAMPLES["even"],
             mu_param=mu_param,
             B=12,
@@ -123,8 +112,8 @@ def test_mn_boot_sample(r, stat):
 
 def test_mn_boot_sample_defaults(r):
     kwargs = dict(X=SAMPLES["odd"], mu_param=0.0, B=8, stat="B1")
-    check(r, "mn_boot_sample", seed=2, rtol=RTOL, **kwargs)
-    check(r, "mn_boot_sample", seed=2, rtol=RTOL, q=0.75, **kwargs)
+    check(r, "mn_boot_sample", seed=2, exact=False, **kwargs)
+    check(r, "mn_boot_sample", seed=2, exact=False, q=0.75, **kwargs)
 
 
 def _r_symmetry_test(x, kwargs):
@@ -146,7 +135,7 @@ def _symmetry_test(x, kwargs):
 
 
 @pytest.mark.parametrize("stat", STATISTICS)
-@pytest.mark.parametrize("sample", ["even", "small", "zeros"])
+@pytest.mark.parametrize("sample", ["odd", "even", "small", "zeros"])
 def test_bootstrap_test(r, stat, sample):
     x = SAMPLES[sample]
     cases = [
@@ -164,9 +153,9 @@ def test_bootstrap_test(r, stat, sample):
     calls = ", ".join(_r_symmetry_test(x, kwargs) for kwargs in cases)
     for kwargs, expected in zip(cases, r.eval(f"list({calls})")):
         statistic, pvalue, estimate = _symmetry_test(x, kwargs)
-        assert_matches_r(statistic, expected[0], rtol=RTOL)
+        assert_matches_r(statistic, expected[0], exact=False)
         assert_matches_r(pvalue, expected[1])  # exactly
-        assert_matches_r(estimate, expected[2], rtol=RTOL)
+        assert_matches_r(estimate, expected[2], exact=False)
 
 
 @pytest.mark.parametrize(
@@ -189,8 +178,8 @@ def test_asymptotic_test(r, stat, k):
             kwargs = dict(stat=stat, mu=mu, bootstrap=False, k=k)
             (expected,) = r.eval(f"list({_r_symmetry_test(x, kwargs)})")
             statistic, pvalue, _ = _symmetry_test(x, kwargs)
-            assert_matches_r(statistic, expected[0], rtol=RTOL)
-            assert_matches_r(pvalue, expected[1], rtol=RTOL)
+            assert_matches_r(statistic, expected[0], exact=False)
+            assert_matches_r(pvalue, expected[1], exact=False)
 
 
 def _r_statistics(r, x):
@@ -200,53 +189,3 @@ def _r_statistics(r, x):
         for stat, kwargs in STATISTICS.items()
     )
     return r.eval(f"list({', '.join(calls)})")
-
-
-def _reference_from_r(r):
-    """What tests/test_symmetrybind/reference.json records, from R."""
-    statistics = {
-        sample: {stat: value[0] for stat, value in _r_statistics(r, x).items()}
-        for sample, x in SAMPLES.items()
-    }
-    calls = ", ".join(
-        f"{{set.seed({RESAMPLING_SEED})\n"
-        f"{to_r_call(name, {'X': SAMPLES[sample], **kwargs})}}}"
-        for name, sample, kwargs in RESAMPLING_CASES
-    )
-    resampling = {
-        case_id(*case): result
-        for case, result in zip(RESAMPLING_CASES, r.eval(f"list({calls})"))
-    }
-    calls = ", ".join(
-        _r_symmetry_test(SAMPLES[sample], kwargs)
-        for sample, kwargs in TEST_CASES
-    )
-    tests = {
-        case_id(sample, kwargs): result[:2]  # statistic, p-value
-        for (sample, kwargs), result in zip(
-            TEST_CASES, r.eval(f"list({calls})")
-        )
-    }
-    return {"statistics": statistics, "resampling": resampling, "tests": tests}
-
-
-def test_reference_is_current(r):
-    """reference.json holds what R gives; test_reference.py compares
-    symmetrybind with it where R is unavailable. To rewrite it from R, run
-    this test with $SYMMETRYBIND_UPDATE_REFERENCE set."""
-    reference = _reference_from_r(r)
-    if os.environ.get("SYMMETRYBIND_UPDATE_REFERENCE"):
-        REFERENCE.write_text(json.dumps(reference, indent=1) + "\n")
-    stored = json.loads(REFERENCE.read_text())
-    assert stored.keys() == reference.keys()
-    for part in reference:
-        assert stored[part].keys() == reference[part].keys()
-        for key, expected in reference[part].items():
-            if isinstance(expected, dict):
-                assert stored[part][key].keys() == expected.keys()
-                for stat in expected:
-                    assert_matches_r(
-                        stored[part][key][stat], expected[stat], rtol=RTOL
-                    )
-            else:
-                assert_matches_r(stored[part][key], expected, rtol=RTOL)

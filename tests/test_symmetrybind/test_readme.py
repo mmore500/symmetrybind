@@ -5,7 +5,7 @@ import pytest
 
 from symmetrybind import legacy
 
-from ..conftest import RESAMPLERS, STATISTICS
+from ..conftest import STATISTICS
 
 README = pathlib.Path(__file__).resolve().parents[2] / "README.md"
 
@@ -38,6 +38,5 @@ def test_readme_statistics():
     )
     expected = {f"symmetry::{name}": name for name in STATISTICS}
     expected["symmetry::symmetry_test"] = "symmetry_test"
-    expected.update({f"symmetry:::{name}": name for name in RESAMPLERS})
     assert table == expected
     assert set(table.values()) < set(legacy.__all__)

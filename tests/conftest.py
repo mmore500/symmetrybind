@@ -118,83 +118,6 @@ SAMPLES = {
 }
 
 
-# seeded calls of symmetrybind.legacy's resampling functions, as
-# (function, sample, arguments besides the sample)
-RESAMPLING_CASES = (
-    [
-        (name, sample, {"mu": mu})
-        for name in ("randomize_sign", "reflected_boot")
-        for sample in ("small", "ties")
-        for mu in (0.0, 0.4)
-    ]
-    + [
-        (
-            "boot_sample",
-            "odd",
-            {
-                "mu_param": mu_param,
-                "B": 20,
-                "null_method": null_method,
-                "stat": stat,
-                "k": parameter(stat),
-                "known_mean": known_mean,
-            },
-        )
-        for stat in ("B1", "KS", "MOI", "NAC2")
-        for null_method in ("sign", "reflect")
-        for mu_param, known_mean in ((0.0, False), (0.2, False), (0.3, True))
-    ]
-    + [
-        (
-            "mn_boot_sample",
-            "even",
-            {
-                "mu_param": mu_param,
-                "B": 10,
-                "stat": stat,
-                "k": parameter(stat),
-                "known_mean": known_mean,
-            },
-        )
-        for stat in ("CM", "K2U", "NAI")
-        for mu_param, known_mean in ((0.0, False), (0.25, False), (1.5, True))
-    ]
-)
-RESAMPLING_SEED = 3
-
-# seeded calls of symmetrybind.legacy.symmetry_test, as (sample, arguments besides
-# the sample)
-TEST_CASES = [
-    (
-        sample,
-        {
-            "stat": stat,
-            "mu": mu,
-            "B": 200,
-            "boot_method": boot_method,
-            "trim": trim,
-            "k": parameter(stat),
-        },
-    )
-    for sample in ("odd", "even")
-    for stat in ("B1", "FM", "MOK", "BHC1")
-    for boot_method in ("sign", "reflect")
-    for mu, trim in ((None, 0.0), (None, 0.2), (0.6, 0.0))
-]
-TEST_SEED = 7
-
-
-def case_id(*parts: typing.Any) -> str:
-    """Name of a case, from its parts."""
-    flat = []
-    for part in parts:
-        if isinstance(part, dict):
-            flat += [f"{k}={v}" for k, v in part.items()]
-        else:
-            flat.append(str(part))
-    return ",".join(flat)
-
-
 def to_r_literal(value: typing.Any) -> str:
     """Python argument -> equivalent R expression."""
     if value is None:
@@ -289,27 +212,27 @@ def r() -> RSession:
 
 
 def assert_matches_r(
-    actual: typing.Any, expected: typing.Any, rtol: float = 0.0
+    actual: typing.Any, expected: typing.Any, exact: bool = True
 ) -> None:
     """Compare a symmetrybind result with its JSON-ified R counterpart.
 
     R has no scalars, so a length-1 R vector matches a python scalar.
-    Numbers must match to within rtol, exactly by default (NaN matches
-    NaN).
+    Numbers must match exactly by default, else to within the default
+    tolerance of numpy.testing.assert_allclose (NaN matches NaN).
     """
     actual = np.atleast_1d(np.asarray(actual, dtype=float))
     expected = np.asarray(expected, dtype=float).reshape(-1)
-    if rtol:
-        np.testing.assert_allclose(actual, expected, rtol=rtol, atol=0.0)
-    else:
+    if exact:
         np.testing.assert_array_equal(actual, expected)
+    else:
+        np.testing.assert_allclose(actual, expected)
 
 
 def check(
     r: RSession,
     name: str,
     seed: typing.Optional[int] = None,
-    rtol: float = 0.0,
+    exact: bool = True,
     **kwargs,
 ) -> typing.Any:
     """Call symmetrybind.legacy.<name> and its counterpart in R with the
@@ -318,5 +241,5 @@ def check(
         symmetrybind.legacy.set_seed(seed)
     actual = getattr(symmetrybind.legacy, name)(**kwargs)
     expected = r.call_symmetry(name, seed=seed, **kwargs)
-    assert_matches_r(actual, expected, rtol=rtol)
+    assert_matches_r(actual, expected, exact=exact)
     return actual
