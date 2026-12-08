@@ -10,6 +10,6 @@ from ._core import _symmetry_version as symmetry_version
 
 __author__ = "Matthew Andres Moreno"
 __email__ = "m.more500@gmail.com"
-__version__ = "0.1.0"
+__version__ = "0.3.0"
 
 __all__ = ["legacy", "symmetry_version"]
